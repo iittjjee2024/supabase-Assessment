@@ -1,4 +1,5 @@
 import { createClient } from '@/utils/supabase/server'
+import { createClient as createAdminClient } from '@supabase/supabase-js'
 import { cookies } from 'next/headers'
 import { NextRequest, NextResponse } from 'next/server'
 
@@ -20,33 +21,26 @@ export async function POST(request: NextRequest) {
     if (!user_id || !email || !provider) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
+
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
     const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY
 
     if (!supabaseUrl || !supabaseKey) {
-      return NextResponse.json(
-        { error: 'Server configuration error' },
-        { status: 500 }
-      )
+      return NextResponse.json({ error: 'Server configuration error' }, { status: 500 })
     }
-    const functionUrl = `${supabaseUrl}/functions/v1/handle-oauth`
-    const response = await fetch(functionUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${supabaseKey}`,
-      },
-      body: JSON.stringify({
-        user_id,
-        email,
-        provider,
-        ip_address,
-        user_agent,
-      }),
+
+    // Use admin client with service role to bypass RLS and call the log RPC
+    const adminSupabase = createAdminClient(supabaseUrl, supabaseKey)
+    const { data, error } = await adminSupabase.rpc('log_user_login', {
+      p_user_id: user_id,
+      p_email: email,
+      p_provider: provider,
+      p_ip_address: ip_address ?? null,
+      p_user_agent: user_agent ?? null,
     })
-    const data = await response.json()
-    if (!response.ok) {
-      return NextResponse.json(data, { status: response.status })
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
     return NextResponse.json({ success: true, data })

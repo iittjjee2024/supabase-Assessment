@@ -7,57 +7,75 @@ import { createClient } from '@/utils/supabase/client'
 export default function AuthCallback() {
   const router = useRouter()
   const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
-  const supabase = createClient()
 
   useEffect(() => {
+    const supabase = createClient()
+
     const handleCallback = async () => {
       try {
-        const {
-          data: { user },
-          error: userError,
-        } = await supabase.auth.getUser()
+        const urlParams = new URLSearchParams(window.location.search)
+        const code = urlParams.get('code')
 
-        if (userError || !user) {
-          setError('Failed to authenticate')
+        let user = null
+
+        if (code) {
+          // Exchange PKCE authorization code for a session
+          const { data, error: exchangeError } = await supabase.auth.exchangeCodeForSession(code)
+          if (exchangeError) {
+            setError(exchangeError.message)
+            setTimeout(() => router.push('/auth/login'), 2000)
+            return
+          }
+          user = data.user
+        } else {
+          // No code — check for an existing session (e.g. implicit flow or re-visit)
+          const { data: { user: existingUser }, error: userError } = await supabase.auth.getUser()
+          if (userError || !existingUser) {
+            setError('Authentication failed. Please try again.')
+            setTimeout(() => router.push('/auth/login'), 2000)
+            return
+          }
+          user = existingUser
+        }
+
+        if (!user) {
+          setError('No user found after authentication.')
           setTimeout(() => router.push('/auth/login'), 2000)
           return
         }
-        const ip = await fetch('https://api.ipify.org?format=json')
-          .then((res) => res.json())
-          .then((data) => data.ip)
-          .catch(() => 'unknown')
 
-        const userAgent = navigator.userAgent
-        const response = await fetch('/api/auth/log-login', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            user_id: user.id,
-            email: user.email,
-            provider: 'google',
-            ip_address: ip,
-            user_agent: userAgent,
-          }),
-        })
+        // Log the login event (non-blocking — don't fail the auth flow if this errors)
+        try {
+          const ip = await fetch('https://api.ipify.org?format=json')
+            .then((res) => res.json())
+            .then((data) => data.ip)
+            .catch(() => 'unknown')
 
-        if (!response.ok) {
-          console.error('Failed to log login')
+          await fetch('/api/auth/log-login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              user_id: user.id,
+              email: user.email,
+              provider: user.app_metadata?.provider || 'google',
+              ip_address: ip,
+              user_agent: navigator.userAgent,
+            }),
+          })
+        } catch (err) {
+          console.error('Failed to log login:', err)
         }
+
         router.push('/dashboard')
       } catch (err) {
         console.error('Callback error:', err)
         setError(err instanceof Error ? err.message : 'An error occurred')
         setTimeout(() => router.push('/auth/login'), 2000)
-      } finally {
-        setLoading(false)
       }
     }
 
     handleCallback()
-  }, [router, supabase])
+  }, [router])
 
   if (error) {
     return (
