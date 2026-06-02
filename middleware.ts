@@ -1,8 +1,26 @@
-import { createClient } from '@/utils/supabase/middleware'
-import { type NextRequest } from 'next/server'
+import { updateSession } from '@/utils/supabase/middleware'
+import { type NextRequest, NextResponse } from 'next/server'
 
 export async function middleware(request: NextRequest) {
-  return await createClient(request)
+  const { supabaseResponse, user } = await updateSession(request)
+
+  const { pathname } = request.nextUrl
+
+  // Protect dashboard — redirect unauthenticated users to login
+  if (!user && pathname.startsWith('/dashboard')) {
+    const url = request.nextUrl.clone()
+    url.pathname = '/auth/login'
+    return NextResponse.redirect(url)
+  }
+
+  // Redirect authenticated users away from login/signup pages
+  if (user && (pathname === '/auth/login' || pathname === '/auth/signup')) {
+    const url = request.nextUrl.clone()
+    url.pathname = '/dashboard'
+    return NextResponse.redirect(url)
+  }
+
+  return supabaseResponse
 }
 
 export const config = {

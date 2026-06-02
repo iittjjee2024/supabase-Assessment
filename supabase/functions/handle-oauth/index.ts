@@ -23,7 +23,7 @@ export default async (req: Request) => {
     }
 
     // Create Supabase client with service role key
-    const supabaseUrl = Deno.env.get('NEXT_PUBLIC_SUPABASE_URL')
+    const supabaseUrl = Deno.env.get('SUPABASE_URL')
     const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
 
     if (!supabaseUrl || !supabaseKey) {
